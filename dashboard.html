@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>SENTINEL — Predictive Maintenance</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.26.0/plotly.min.js"></script>
+<script src="http://localhost:5000/socket.io/socket.io.js"></script>
+<style>
+:root{
+  --bg:#070b0f;--s1:#0c1520;--s2:#101c2c;--bd:#182840;
+  --c:#00e5ff;--c2:#ff6b35;--warn:#ffd166;--danger:#ff3860;--ok:#06d6a0;
+  --txt:#bdd4e8;--dim:#4a6a8a;
+  --mono:'Space Mono',monospace;--head:'Syne',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:var(--mono);min-height:100vh;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(0,229,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,.025) 1px,transparent 1px);background-size:44px 44px;pointer-events:none;z-index:0}
+.z{position:relative;z-index:1}
+
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 28px;border-bottom:1px solid var(--bd);
+  background:rgba(7,11,15,.85);backdrop-filter:blur(14px);
+  position:sticky;top:0;z-index:200;
+}
+.logo{font-family:var(--head);font-size:20px;font-weight:800;letter-spacing:.18em;color:var(--c);text-transform:uppercase}
+.logo small{display:block;font-size:10px;letter-spacing:.3em;color:var(--dim);font-weight:400;margin-top:2px}
+.hdr-r{display:flex;align-items:center;gap:16px}
+.live{display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.15em;color:var(--ok);text-transform:uppercase}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);animation:pdot 1.5s ease-in-out infinite}
+@keyframes pdot{0%,100%{box-shadow:0 0 0 0 rgba(6,214,160,.6)}50%{box-shadow:0 0 0 5px rgba(6,214,160,0)}}
+.modes{display:flex;gap:3px}
+.mb{padding:6px 13px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;border:1px solid var(--bd);background:transparent;color:var(--dim);cursor:pointer;text-transform:uppercase;transition:all .2s}
+.mb:hover{border-color:var(--c);color:var(--c)}
+.mb.active{font-weight:700}
+.mb.aggressive.active{background:var(--danger);color:#fff;border-color:var(--danger)}
+.mb.balanced.active{background:var(--warn);color:#070b0f;border-color:var(--warn)}
+.mb.conservative.active{background:var(--ok);color:#070b0f;border-color:var(--ok)}
+.btn-test{padding:6px 13px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;border:1px solid var(--warn);background:transparent;color:var(--warn);cursor:pointer;text-transform:uppercase;transition:all .2s}
+.btn-test:hover{background:var(--warn);color:#070b0f}
+
+#conn-status{padding:5px 12px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;border:1px solid var(--bd);color:var(--dim);display:flex;align-items:center;gap:6px}
+#conn-dot{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+#conn-status.connected #conn-dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+#conn-status.connected{color:var(--ok);border-color:var(--ok)}
+#conn-status.error #conn-dot{background:var(--danger)}
+#conn-status.error{color:var(--danger);border-color:var(--danger)}
+
+#alarm{display:none;align-items:center;justify-content:space-between;padding:12px 28px;border-bottom:2px solid var(--danger);background:rgba(255,56,96,.1);animation:afl .7s ease-in-out infinite}
+#alarm.on{display:flex}
+@keyframes afl{0%,100%{background:rgba(255,56,96,.1)}50%{background:rgba(255,56,96,.2)}}
+.alm-l{display:flex;align-items:center;gap:12px}
+.alm-ico{font-size:20px;animation:shk .25s ease-in-out infinite alternate}
+@keyframes shk{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+.alm-title{font-family:var(--head);font-weight:700;font-size:13px;letter-spacing:.1em;color:var(--danger);text-transform:uppercase}
+.alm-sub{font-size:10px;color:rgba(255,56,96,.65);margin-top:2px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:18px}
+.bar{width:3px;border-radius:1px;background:var(--danger);animation:bwave .45s ease-in-out infinite alternate}
+.bar:nth-child(1){height:6px;animation-delay:0s}
+.bar:nth-child(2){height:12px;animation-delay:.08s}
+.bar:nth-child(3){height:18px;animation-delay:.16s}
+.bar:nth-child(4){height:10px;animation-delay:.12s}
+.bar:nth-child(5){height:5px;animation-delay:.04s}
+@keyframes bwave{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
+.btn-ack{background:transparent;border:1px solid var(--danger);color:var(--danger);padding:6px 14px;font-family:var(--mono);font-size:9px;cursor:pointer;letter-spacing:.1em;text-transform:uppercase;transition:all .2s}
+.btn-ack:hover{background:var(--danger);color:#fff}
+
+main{padding:24px 28px;display:grid;gap:18px;position:relative;z-index:1}
+
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.sc{background:var(--s1);border:1px solid var(--bd);padding:18px 20px;position:relative;overflow:hidden;transition:border-color .3s}
+.sc::before{content:'';position:absolute;top:0;left:0;width:3px;height:100%;background:var(--c)}
+.sc.ok::before{background:var(--ok)}.sc.wa::before{background:var(--warn)}.sc.da::before{background:var(--danger)}
+.sc-lbl{font-size:9px;letter-spacing:.22em;color:var(--dim);text-transform:uppercase;margin-bottom:9px}
+.sc-val{font-family:var(--head);font-size:30px;font-weight:800;line-height:1}
+.sc-val.c{color:var(--c)}.sc-val.ok{color:var(--ok)}.sc-val.wa{color:var(--warn)}.sc-val.da{color:var(--danger)}
+.sc-sub{font-size:9px;color:var(--dim);margin-top:5px}
+
+.g2{display:grid;grid-template-columns:2fr 1fr;gap:18px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}
+.g2b{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.card{background:var(--s1);border:1px solid var(--bd);padding:20px}
+.ctitle{font-size:9px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between}
+.badge{font-size:8px;padding:2px 7px;border:1px solid currentColor;border-radius:1px}
+
+.ig label{display:block;font-size:9px;letter-spacing:.15em;color:var(--dim);text-transform:uppercase;margin-bottom:7px}
+.ig input,.ig select{width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--txt);font-family:var(--mono);font-size:12px;padding:9px 13px;outline:none;transition:border-color .2s}
+.ig input:focus,.ig select:focus{border-color:var(--c)}
+.ig select option{background:var(--s1)}
+.igrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:14px}
+
+.btn-run{width:100%;padding:13px;background:var(--c);color:var(--bg);border:none;font-family:var(--head);font-size:13px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;cursor:pointer;transition:all .2s;margin-top:18px}
+.btn-run:hover{background:#33ecff;transform:translateY(-1px);box-shadow:0 4px 18px rgba(0,229,255,.3)}
+.btn-run:active{transform:none}
+.btn-run:disabled{opacity:.5;pointer-events:none}
+
+.thr-row{display:flex;gap:10px;margin-top:12px;align-items:center}
+.tp{padding:3px 11px;border:1px solid var(--bd);font-size:9px;letter-spacing:.1em;color:var(--dim);cursor:pointer;transition:all .2s}
+.tp.at{border-color:var(--c);color:var(--c)}
+.tp.aggressive.at{border-color:var(--danger);color:var(--danger)}
+.tp.conservative.at{border-color:var(--ok);color:var(--ok)}
+
+.sring-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:12px;padding:20px}
+.sring{width:110px;height:110px;border-radius:50%;border:3px solid var(--bd);display:flex;align-items:center;justify-content:center;font-family:var(--head);font-weight:800;font-size:12px;letter-spacing:.1em;text-transform:uppercase;transition:all .5s}
+.sring.Healthy{border-color:var(--ok);color:var(--ok);box-shadow:0 0 22px rgba(6,214,160,.2)}
+.sring.Warning{border-color:var(--warn);color:var(--warn);box-shadow:0 0 22px rgba(255,209,102,.2)}
+.sring.Critical{border-color:var(--danger);color:var(--danger);animation:crit 1s ease-in-out infinite}
+@keyframes crit{0%,100%{box-shadow:0 0 20px rgba(255,56,96,.3)}50%{box-shadow:0 0 40px rgba(255,56,96,.5)}}
+.prob-big{font-family:var(--head);font-size:32px;font-weight:800}
+.slabel{font-size:9px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+
+.lt{width:100%;border-collapse:collapse;font-size:11px;margin-top:12px}
+.lt th{text-align:left;padding:7px 11px;font-size:8px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase;border-bottom:1px solid var(--bd)}
+.lt td{padding:9px 11px;border-bottom:1px solid rgba(24,40,64,.5)}
+.lt tr:hover td{background:rgba(0,229,255,.025)}
+.chip{padding:2px 7px;font-size:8px;letter-spacing:.1em;text-transform:uppercase;border-radius:1px;font-weight:700}
+.chip.Healthy{background:rgba(6,214,160,.12);color:var(--ok)}
+.chip.Warning{background:rgba(255,209,102,.12);color:var(--warn)}
+.chip.Critical{background:rgba(255,56,96,.12);color:var(--danger)}
+.anm-y{color:var(--danger);font-size:10px}
+.anm-n{color:var(--dim);font-size:10px}
+
+#err-box{display:none;background:rgba(255,56,96,.08);border:1px solid rgba(255,56,96,.3);padding:10px 16px;font-size:11px;color:var(--danger);margin-top:12px}
+
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--bd)}
+
+@media(max-width:1100px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .g2,.g3,.g2b{grid-template-columns:1fr}
+  .igrid{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="z">
+
+<header>
+  <div class="logo">SENTINEL<small>Predictive Maintenance Intelligence</small></div>
+  <div class="hdr-r">
+    <div id="conn-status"><div id="conn-dot"></div><span id="conn-label">Connecting…</span></div>
+    <div class="live"><div class="dot"></div>Live</div>
+    <button class="btn-test" onclick="testAlarm()">🔔 Test Alarm</button>
+    <div class="modes">
+      <button class="mb aggressive" onclick="setMode('aggressive')">Aggressive</button>
+      <button class="mb balanced active" onclick="setMode('balanced')">Balanced</button>
+      <button class="mb conservative" onclick="setMode('conservative')">Conservative</button>
+    </div>
+  </div>
+</header>
+
+<div id="alarm">
+  <div class="alm-l">
+    <div class="alm-ico">⚠</div>
+    <div>
+      <div class="alm-title">🔔 Critical Failure Risk Detected</div>
+      <div class="alm-sub" id="alm-detail">Machine requires immediate inspection</div>
+    </div>
+    <div class="bars"><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
+  </div>
+  <button class="btn-ack" onclick="dismissAlarm()">Acknowledge</button>
+</div>
+
+<main>
+  <div class="stats">
+    <div class="sc ok" id="sc-status">
+      <div class="sc-lbl">Machine Status</div>
+      <div class="sc-val ok" id="sv-status">—</div>
+      <div class="sc-sub">Last prediction</div>
+    </div>
+    <div class="sc" id="sc-prob">
+      <div class="sc-lbl">Failure Probability</div>
+      <div class="sc-val c" id="sv-prob">—</div>
+      <div class="sc-sub">Threshold: <span id="sv-thr">0.35</span></div>
+    </div>
+    <div class="sc" id="sc-fri">
+      <div class="sc-lbl">FRI Score</div>
+      <div class="sc-val c" id="sv-fri">—</div>
+      <div class="sc-sub">Failure Risk Index 0–100</div>
+    </div>
+    <div class="sc" id="sc-anm">
+      <div class="sc-lbl">Anomaly</div>
+      <div class="sc-val c" id="sv-anm">—</div>
+      <div class="sc-sub">Isolation Forest</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ctitle">📡 Machine Input Parameters<span class="badge" style="color:var(--c)" id="mode-lbl">MODE: BALANCED</span></div>
+    <div class="igrid">
+      <div class="ig"><label>Machine ID</label><input id="f-id" value="MCH-001"/></div>
+      <div class="ig">
+        <label>Machine Type</label>
+        <select id="f-type">
+          <option value="L">L — Light</option>
+          <option value="M" selected>M — Medium</option>
+          <option value="H">H — Heavy</option>
+        </select>
+      </div>
+      <div class="ig"><label>Air Temp [K]</label><input id="f-air" type="number" value="298.1" step="0.1"/></div>
+      <div class="ig"><label>Process Temp [K]</label><input id="f-proc" type="number" value="308.6" step="0.1"/></div>
+      <div class="ig"><label>Rotational Speed [rpm]</label><input id="f-rpm" type="number" value="1551" step="1"/></div>
+      <div class="ig"><label>Torque [Nm]</label><input id="f-torque" type="number" value="42.8" step="0.1"/></div>
+      <div class="ig"><label>Tool Wear [min]</label><input id="f-wear" type="number" value="0" step="1"/></div>
+      <div class="ig"><label>API URL</label><input id="f-api" value="http://localhost:5000"/></div>
+    </div>
+    <button class="btn-run" id="btn-run" onclick="runPrediction()">⚡ Run Prediction Analysis</button>
+    <div id="err-box"></div>
+    <div class="thr-row">
+      <span class="tp aggressive" id="tp-agg">Aggressive: 0.30</span>
+      <span class="tp balanced at" id="tp-bal">Balanced: 0.35</span>
+      <span class="tp conservative" id="tp-con">Conservative: 0.50</span>
+      <span style="font-size:9px;color:var(--dim);margin-left:auto">Active Threshold: <strong id="thr-val" style="color:var(--c)">0.35</strong></span>
+    </div>
+  </div>
+
+  <div class="g2">
+    <div class="card">
+      <div class="ctitle">Failure Probability Over Time<span class="badge" style="color:var(--c)">Real-time</span></div>
+      <div id="ch-time" style="height:260px"></div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column">
+      <div class="ctitle">Current Status</div>
+      <div class="sring-wrap">
+        <div class="sring" id="sring">—</div>
+        <div class="slabel">Machine Status</div>
+        <div class="prob-big" id="prob-big" style="color:var(--c)">—</div>
+        <div class="slabel">Failure Probability</div>
+        <div style="font-size:9px;color:var(--dim);margin-top:4px">Mode: <span id="mode-disp" style="color:var(--c)">BALANCED</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="g3">
+    <div class="card">
+      <div class="ctitle">FRI Gauge</div>
+      <div id="ch-fri" style="height:200px"></div>
+    </div>
+    <div class="card">
+      <div class="ctitle">Sensor Radar</div>
+      <div id="ch-radar" style="height:200px"></div>
+    </div>
+    <div class="card">
+      <div class="ctitle">FRI Trend<span class="badge" style="color:var(--dim)" id="run-count">0 runs</span></div>
+      <div id="ch-bar" style="height:200px"></div>
+    </div>
+  </div>
+
+  <div class="g2b">
+    <div class="card">
+      <div class="ctitle">Fleet Health Distribution<span class="badge" style="color:var(--dim)">from DB</span></div>
+      <div id="ch-pie" style="height:200px"></div>
+    </div>
+    <div class="card">
+      <div class="ctitle">Risk Ranking<span class="badge" style="color:var(--dim)" id="fleet-count">— machines</span></div>
+      <table class="lt">
+        <thead><tr><th>Machine</th><th>Status</th><th>FRI</th><th>Prob</th><th>Mode</th></tr></thead>
+        <tbody id="risk-body"><tr><td colspan="5" style="color:var(--dim);text-align:center;padding:18px">No data yet</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ctitle">Prediction Log<span class="badge" style="color:var(--dim)">Latest 15</span></div>
+    <table class="lt">
+      <thead>
+        <tr><th>Time</th><th>Machine</th><th>Mode</th><th>Probability</th><th>FRI</th><th>Status</th><th>Anomaly</th><th>Prediction</th></tr>
+      </thead>
+      <tbody id="log-body">
+        <tr><td colspan="8" style="color:var(--dim);text-align:center;padding:22px">No predictions yet — run your first analysis above.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════════
+let mode        = 'balanced';
+let apiBase     = 'http://localhost:5000';
+let alarmActive = false;
+let alarmTimer  = null;
+let audioCtx    = null;
+let logs        = [];
+
+const THRESHOLDS = { aggressive:0.30, balanced:0.35, conservative:0.50 };
+const history    = { times:[], probs:[], fris:[], statuses:[] };
+
+// ═══════════════════════════════════════════════════════════
+// AUDIO UNLOCK — must happen on user gesture before sound works
+// ═══════════════════════════════════════════════════════════
+function unlockAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+document.addEventListener('click',   unlockAudio);
+document.addEventListener('keydown', unlockAudio);
+
+// ═══════════════════════════════════════════════════════════
+// PLAY ALARM SOUND
+// ═══════════════════════════════════════════════════════════
+function playAlarm() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume().then(() => {
+      [880, 660, 880, 660, 440].forEach((freq, i) => {
+        const osc  = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'square';
+        osc.frequency.value = freq;
+        const t = audioCtx.currentTime + i * 0.2;
+        gain.gain.setValueAtTime(0.12, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        osc.start(t);
+        osc.stop(t + 0.19);
+      });
+    });
+  } catch(e) {
+    console.warn('Audio error:', e.message);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// TRIGGER ALARM — banner + repeating sound
+// ═══════════════════════════════════════════════════════════
+function triggerAlarm(machineId, prob, fri) {
+  if (alarmActive) return;
+  alarmActive = true;
+  document.getElementById('alarm').classList.add('on');
+  document.getElementById('alm-detail').textContent =
+    'Machine ' + machineId + ' → Probability: ' + (prob * 100).toFixed(1) + '%  |  FRI: ' + parseFloat(fri).toFixed(1);
+  playAlarm();
+  alarmTimer = setInterval(playAlarm, 3200);
+}
+
+// ═══════════════════════════════════════════════════════════
+// DISMISS ALARM
+// ═══════════════════════════════════════════════════════════
+function dismissAlarm() {
+  alarmActive = false;
+  document.getElementById('alarm').classList.remove('on');
+  if (alarmTimer) { clearInterval(alarmTimer); alarmTimer = null; }
+}
+
+// ═══════════════════════════════════════════════════════════
+// TEST ALARM BUTTON
+// ═══════════════════════════════════════════════════════════
+function testAlarm() {
+  unlockAudio();
+  alarmActive = false;
+  triggerAlarm('TEST-001', 0.95, 88);
+}
+
+// ═══════════════════════════════════════════════════════════
+// SOCKET.IO
+// ═══════════════════════════════════════════════════════════
+let socket;
+function connectSocket() {
+  const base = document.getElementById('f-api').value.trim() || 'http://localhost:5000';
+  try {
+    socket = io(base, { transports:['websocket','polling'], reconnectionAttempts:5 });
+    socket.on('connect',       () => setConnStatus('connected', 'Live'));
+    socket.on('disconnect',    () => setConnStatus('', 'Disconnected'));
+    socket.on('connect_error', () => setConnStatus('error', 'WS Error'));
+    socket.on('alarm', (data)  => triggerAlarm(data.machineId, data.probability, data.FRI));
+  } catch(e) {
+    setConnStatus('error', 'No WS');
+  }
+}
+
+function setConnStatus(cls, text) {
+  document.getElementById('conn-status').className   = cls;
+  document.getElementById('conn-label').textContent  = text;
+}
+
+// ═══════════════════════════════════════════════════════════
+// INIT CHARTS
+// ═══════════════════════════════════════════════════════════
+const layout  = (extra) => Object.assign({
+  paper_bgcolor:'transparent', plot_bgcolor:'transparent',
+  margin:{t:10,b:40,l:50,r:10}, font:{family:'Space Mono',color:'#4a6a8a',size:9}
+}, extra || {});
+const axStyle = { color:'#4a6a8a', gridcolor:'rgba(24,40,64,.6)' };
+
+function initCharts() {
+  Plotly.newPlot('ch-time',
+    [{x:[],y:[],type:'scatter',mode:'lines+markers',name:'Prob',
+      line:{color:'#00e5ff',width:2},marker:{color:'#00e5ff',size:7},
+      fill:'tozeroy',fillcolor:'rgba(0,229,255,.04)'},
+     {x:[],y:[],type:'scatter',mode:'lines',name:'Threshold',
+      line:{color:'#ff3860',width:1,dash:'dot'}}],
+    Object.assign(layout(), {xaxis:axStyle, yaxis:Object.assign({},axStyle,{range:[0,1]}),
+      legend:{font:{color:'#4a6a8a',size:9},bgcolor:'transparent'}}),
+    {responsive:true,displayModeBar:false});
+
+  Plotly.newPlot('ch-fri', [{
+    type:'indicator',mode:'gauge+number',value:0,
+    gauge:{axis:Object.assign({range:[0,100]},axStyle),bar:{color:'#00e5ff'},
+      bgcolor:'transparent',bordercolor:'#182840',
+      steps:[{range:[0,30],color:'rgba(6,214,160,.08)'},
+             {range:[30,70],color:'rgba(255,209,102,.08)'},
+             {range:[70,100],color:'rgba(255,56,96,.08)'}],
+      threshold:{line:{color:'#ff3860',width:2},thickness:.75,value:70}},
+    number:{font:{color:'#bdd4e8',size:26,family:'Syne'}}
+  }], layout({margin:{t:10,b:10,l:20,r:20}}), {responsive:true,displayModeBar:false});
+
+  Plotly.newPlot('ch-radar',
+    [{type:'scatterpolar',r:[0,0,0,0,0,0],fill:'toself',
+      theta:['Air Temp','Proc Temp','Speed','Torque','Wear','Air Temp'],
+      fillcolor:'rgba(0,229,255,.08)',line:{color:'#00e5ff'}}],
+    Object.assign(layout({margin:{t:10,b:10,l:20,r:20}}), {
+      polar:{bgcolor:'transparent',
+        radialaxis:Object.assign({},axStyle,{range:[0,1]}),
+        angularaxis:Object.assign({},axStyle)},
+      showlegend:false}),
+    {responsive:true,displayModeBar:false});
+
+  Plotly.newPlot('ch-bar',
+    [{x:[],y:[],type:'bar',marker:{color:[]}}],
+    Object.assign(layout(), {
+      xaxis:Object.assign({},axStyle,{gridcolor:'transparent',tickangle:-30}),
+      yaxis:Object.assign({},axStyle,{range:[0,100]}), showlegend:false}),
+    {responsive:true,displayModeBar:false});
+
+  Plotly.newPlot('ch-pie',
+    [{type:'pie',labels:['Healthy','Warning','Critical'],values:[0,0,0],
+      marker:{colors:['#06d6a0','#ffd166','#ff3860']},
+      textfont:{color:'#bdd4e8',family:'Space Mono',size:10},hole:.45}],
+    Object.assign(layout({margin:{t:10,b:10,l:10,r:10}}), {showlegend:true,
+      legend:{font:{color:'#4a6a8a',size:9},bgcolor:'transparent'}}),
+    {responsive:true,displayModeBar:false});
+}
+
+// ═══════════════════════════════════════════════════════════
+// MODE SELECTION
+// ═══════════════════════════════════════════════════════════
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.mb').forEach(function(b){ b.classList.remove('active'); });
+  document.querySelector('.mb.'+m).classList.add('active');
+  document.querySelectorAll('.tp').forEach(function(b){ b.classList.remove('at'); });
+  var map = {aggressive:'agg', balanced:'bal', conservative:'con'};
+  document.getElementById('tp-'+map[m]).classList.add('at');
+  var thr = THRESHOLDS[m];
+  document.getElementById('sv-thr').textContent    = thr;
+  document.getElementById('thr-val').textContent   = thr;
+  document.getElementById('mode-lbl').textContent  = 'MODE: '+m.toUpperCase();
+  document.getElementById('mode-disp').textContent = m.toUpperCase();
+  if (history.times.length) redrawCharts(null);
+}
+
+// ═══════════════════════════════════════════════════════════
+// RUN PREDICTION
+// ═══════════════════════════════════════════════════════════
+async function runPrediction() {
+  apiBase = document.getElementById('f-api').value.trim();
+  var btn    = document.getElementById('btn-run');
+  var errBox = document.getElementById('err-box');
+  errBox.style.display = 'none';
+  btn.textContent = '⏳ Analyzing…';
+  btn.disabled    = true;
+
+  var machineData = {
+    machineId:                 document.getElementById('f-id').value || 'MCH-001',
+    Type:                      document.getElementById('f-type').value,
+    'Air temperature [K]':     parseFloat(document.getElementById('f-air').value),
+    'Process temperature [K]': parseFloat(document.getElementById('f-proc').value),
+    'Rotational speed [rpm]':  parseInt(document.getElementById('f-rpm').value),
+    'Torque [Nm]':             parseFloat(document.getElementById('f-torque').value),
+    'Tool wear [min]':         parseInt(document.getElementById('f-wear').value)
+  };
+
+  try {
+    var res = await fetch(apiBase + '/api/predict', {
+      method:  'POST',
+      headers: {'Content-Type':'application/json'},
+      body:    JSON.stringify({ mode: mode, machineData: machineData })
+    });
+    if (!res.ok) {
+      var err = await res.json().catch(function(){ return {}; });
+      throw new Error(err.error || 'HTTP ' + res.status);
+    }
+    var data = await res.json();
+    applyResult(data, machineData);
+    fetchAnalytics();
+  } catch(e) {
+    errBox.textContent   = '⚠ ' + e.message;
+    errBox.style.display = 'block';
+    setConnStatus('error', 'API Error');
+  } finally {
+    btn.textContent = '⚡ Run Prediction Analysis';
+    btn.disabled    = false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// APPLY RESULT TO UI
+// ═══════════════════════════════════════════════════════════
+function applyResult(d, machineData) {
+  var probability = d.probability;
+  var fri         = d.FRI;
+  var status      = d.status;
+  var anomaly     = d.anomaly;
+  var prediction  = d.prediction;
+  var threshold   = d.threshold;
+  var m           = d.mode;
+  var machineId   = d.machineId;
+  var now         = new Date().toLocaleTimeString();
+
+  updateCard('sc-status', 'sv-status', status,                            statusCls(status));
+  updateCard('sc-prob',   'sv-prob',   (probability*100).toFixed(1)+'%',  probability>threshold?'da':'ok');
+  updateCard('sc-fri',    'sv-fri',    parseFloat(fri).toFixed(1),         fri>=70?'da':fri>=30?'wa':'ok');
+  updateCard('sc-anm',    'sv-anm',    anomaly===-1?'YES ⚠':'No',          anomaly===-1?'da':'c');
+  document.getElementById('sv-thr').textContent = threshold;
+
+  var ring = document.getElementById('sring');
+  ring.className   = 'sring ' + status;
+  ring.textContent = status;
+  var pb = document.getElementById('prob-big');
+  pb.textContent = (probability*100).toFixed(1)+'%';
+  pb.style.color = status==='Critical'?'var(--danger)':status==='Warning'?'var(--warn)':'var(--ok)';
+
+  history.times.push(now);
+  history.probs.push(probability);
+  history.fris.push(fri);
+  history.statuses.push(status);
+  if (history.times.length > 25) {
+    ['times','probs','fris','statuses'].forEach(function(k){ history[k].shift(); });
+  }
+
+  logs.unshift({ time:now, machineId:machineId, mode:m, probability:probability, fri:fri, status:status, anomaly:anomaly, prediction:prediction });
+  if (logs.length > 15) logs.pop();
+
+  redrawCharts(machineData);
+  renderLog();
+  document.getElementById('run-count').textContent = history.times.length + ' runs';
+
+  if (status === 'Critical') triggerAlarm(machineId, probability, fri);
+}
+
+function statusCls(s) { return s==='Critical'?'da':s==='Warning'?'wa':'ok'; }
+
+function updateCard(cardId, valId, val, cls) {
+  document.getElementById(valId).textContent = val;
+  document.getElementById(valId).className   = 'sc-val ' + cls;
+  document.getElementById(cardId).className  = 'sc ' + cls;
+}
+
+// ═══════════════════════════════════════════════════════════
+// REDRAW CHARTS
+// ═══════════════════════════════════════════════════════════
+function redrawCharts(machineData) {
+  var thr    = THRESHOLDS[mode];
+  var colors = history.statuses.map(function(s){
+    return s==='Critical'?'#ff3860':s==='Warning'?'#ffd166':'#06d6a0';
+  });
+
+  Plotly.react('ch-time',
+    [{x:history.times, y:history.probs, type:'scatter', mode:'lines+markers', name:'Prob',
+      line:{color:'#00e5ff',width:2}, marker:{color:colors,size:8},
+      fill:'tozeroy', fillcolor:'rgba(0,229,255,.04)'},
+     {x:history.times, y:history.times.map(function(){ return thr; }),
+      type:'scatter', mode:'lines', name:'Threshold',
+      line:{color:'#ff3860',width:1,dash:'dot'}}],
+    Object.assign(layout(), {xaxis:axStyle, yaxis:Object.assign({},axStyle,{range:[0,1]}),
+      legend:{font:{color:'#4a6a8a',size:9},bgcolor:'transparent'}}),
+    {responsive:true,displayModeBar:false});
+
+  var latFRI = history.fris.length ? history.fris[history.fris.length-1] : 0;
+  var friCol = latFRI>=70?'#ff3860':latFRI>=30?'#ffd166':'#06d6a0';
+  Plotly.react('ch-fri', [{
+    type:'indicator',mode:'gauge+number',value:latFRI,
+    gauge:{axis:Object.assign({range:[0,100]},axStyle),bar:{color:friCol},
+      bgcolor:'transparent',bordercolor:'#182840',
+      steps:[{range:[0,30],color:'rgba(6,214,160,.08)'},
+             {range:[30,70],color:'rgba(255,209,102,.08)'},
+             {range:[70,100],color:'rgba(255,56,96,.08)'}],
+      threshold:{line:{color:'#ff3860',width:2},thickness:.75,value:70}},
+    number:{font:{color:'#bdd4e8',size:26,family:'Syne'}}
+  }], layout({margin:{t:10,b:10,l:20,r:20}}), {responsive:true,displayModeBar:false});
+
+  if (machineData) {
+    var norm = [
+      Math.min(1, (machineData['Air temperature [K]']-290)/20),
+      Math.min(1, (machineData['Process temperature [K]']-300)/20),
+      Math.min(1, machineData['Rotational speed [rpm]']/2860),
+      Math.min(1, machineData['Torque [Nm]']/80),
+      Math.min(1, machineData['Tool wear [min]']/240)
+    ];
+    var latProb = history.probs.length ? history.probs[history.probs.length-1] : 0;
+    var rc = latProb > thr ? '#ff3860' : '#00e5ff';
+    Plotly.react('ch-radar',
+      [{type:'scatterpolar', r:norm.concat([norm[0]]), fill:'toself',
+        theta:['Air Temp','Proc Temp','Speed','Torque','Wear','Air Temp'],
+        fillcolor: latProb>thr?'rgba(255,56,96,.08)':'rgba(0,229,255,.08)',
+        line:{color:rc}}],
+      Object.assign(layout({margin:{t:10,b:10,l:20,r:20}}), {
+        polar:{bgcolor:'transparent',
+          radialaxis:Object.assign({},axStyle,{range:[0,1]}),
+          angularaxis:Object.assign({},axStyle)},
+        showlegend:false}),
+      {responsive:true,displayModeBar:false});
+  }
+
+  var last10t = history.times.slice(-10);
+  var last10f = history.fris.slice(-10);
+  var last10s = history.statuses.slice(-10);
+  Plotly.react('ch-bar',
+    [{x:last10t, y:last10f, type:'bar',
+      marker:{color:last10s.map(function(s){ return s==='Critical'?'#ff3860':s==='Warning'?'#ffd166':'#06d6a0'; })},
+      text:last10f.map(function(v){ return parseFloat(v).toFixed(0); }),
+      textposition:'outside', textfont:{color:'#4a6a8a',size:9}}],
+    Object.assign(layout(), {
+      xaxis:Object.assign({},axStyle,{gridcolor:'transparent',tickangle:-30}),
+      yaxis:Object.assign({},axStyle,{range:[0,110]}), showlegend:false,
+      shapes:[{type:'line',x0:0,x1:1,xref:'paper',y0:70,y1:70,
+        line:{color:'#ff3860',width:1,dash:'dot'}}]}),
+    {responsive:true,displayModeBar:false});
+}
+
+// ═══════════════════════════════════════════════════════════
+// FETCH ANALYTICS FROM DB
+// ═══════════════════════════════════════════════════════════
+async function fetchAnalytics() {
+  try {
+    var results = await Promise.all([
+      fetch(apiBase + '/api/machines/health-distribution').then(function(r){ return r.json(); }),
+      fetch(apiBase + '/api/machines/risk-ranking').then(function(r){ return r.json(); })
+    ]);
+    var dist    = results[0];
+    var ranking = results[1];
+
+    Plotly.react('ch-pie',
+      [{type:'pie',labels:['Healthy','Warning','Critical'],
+        values:[dist.Healthy||0, dist.Warning||0, dist.Critical||0],
+        marker:{colors:['#06d6a0','#ffd166','#ff3860']},
+        textfont:{color:'#bdd4e8',family:'Space Mono',size:10},hole:.45}],
+      Object.assign(layout({margin:{t:10,b:10,l:10,r:10}}), {showlegend:true,
+        legend:{font:{color:'#4a6a8a',size:9},bgcolor:'transparent'}}),
+      {responsive:true,displayModeBar:false});
+
+    document.getElementById('fleet-count').textContent = ranking.length + ' machines';
+    document.getElementById('risk-body').innerHTML = ranking.slice(0,8).map(function(m){
+      return '<tr>' +
+        '<td style="color:var(--c)">' + (m.machineId||'—') + '</td>' +
+        '<td><span class="chip ' + m.status + '">' + m.status + '</span></td>' +
+        '<td>' + parseFloat(m.FRI||0).toFixed(1) + '</td>' +
+        '<td>' + ((m.probability||0)*100).toFixed(1) + '%</td>' +
+        '<td style="text-transform:uppercase;font-size:9px">' + (m.mode||'—') + '</td>' +
+        '</tr>';
+    }).join('') || '<tr><td colspan="5" style="color:var(--dim);text-align:center;padding:16px">No data</td></tr>';
+  } catch(e) { /* silent */ }
+}
+
+// ═══════════════════════════════════════════════════════════
+// RENDER LOG TABLE
+// ═══════════════════════════════════════════════════════════
+function renderLog() {
+  document.getElementById('log-body').innerHTML = logs.map(function(l){
+    return '<tr>' +
+      '<td style="color:var(--dim)">' + l.time + '</td>' +
+      '<td style="color:var(--c)">' + l.machineId + '</td>' +
+      '<td style="text-transform:uppercase;font-size:9px">' + l.mode + '</td>' +
+      '<td>' + (l.probability*100).toFixed(1) + '%</td>' +
+      '<td>' + parseFloat(l.fri).toFixed(1) + '</td>' +
+      '<td><span class="chip ' + l.status + '">' + l.status + '</span></td>' +
+      '<td class="' + (l.anomaly===-1?'anm-y':'anm-n') + '">' + (l.anomaly===-1?'⚠ Yes':'No') + '</td>' +
+      '<td>' + (l.prediction===1?'🔴 Failure':'🟢 Normal') + '</td>' +
+      '</tr>';
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS
+// ═══════════════════════════════════════════════════════════
+document.addEventListener('keydown', function(e) {
+  if (e.key==='Enter' && ['INPUT','BUTTON','SELECT'].indexOf(e.target.tagName)===-1) runPrediction();
+  if (e.key==='Escape') dismissAlarm();
+});
+
+// ═══════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════
+initCharts();
+setMode('balanced');
+connectSocket();
+fetchAnalytics();
+setInterval(fetchAnalytics, 30000);
+</script>
+</body>
+</html>
